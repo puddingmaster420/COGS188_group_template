@@ -242,5 +242,55 @@ class ValueIterationPlanner:
         r, c, speed, track_mode, _ = env_state
         idx = self.encode_state(r, c, speed, track_mode)
         return int(self.policy[idx])
-    
-              
+
+def evaluate_value_iteration(env, planner, num_episodes=1000, gamma=0.99):
+    returns = []
+    durations = []
+    on_time_hits = 0
+    goal_hits = 0
+
+    for ep in range(num_episodes):
+        state = env.reset(seed=1000 + ep)
+        done = False
+        disc_return = 0.0
+        discount = 1.0
+
+        while not done:
+            action = planner.act(state)
+            state, reward, done, info = env.step(action)
+            disc_return += discount * reward
+            discount *= gamma
+
+        returns.append(disc_return)
+        durations.append(info["steps"])
+        goal_hits += int(info["reached_goal"])
+        on_time_hits += int(info["on_time"])
+
+    return {
+        "mean_return": float(np.mean(returns)),
+        "std_return": float(np.std(returns)),
+        "mean_duration": float(np.mean(durations)),
+        "goal_rate": goal_hits / num_episodes,
+        "punctuality_rate": on_time_hits / num_episodes,
+    }
+
+
+if __name__ == "__main__":
+    env = RailGridEnv(seed=42)
+    planner = ValueIterationPlanner(env, gamma=0.99, theta=1e-4, max_iters=500)
+    solve_info = planner.run_value_iteration()
+    metrics = evaluate_value_iteration(env, planner, num_episodes=1000, gamma=0.99)
+
+    print("Value Iteration (DP) Results:")
+    print(f"  Iterations to converge:  {solve_info[\x27iterations\x27]} (delta={solve_info[\x27final_delta\x27]:.2e})")
+    print(f"  Solve time:              {solve_info[\x27solve_time_sec\x27]:.2f}s")
+    print(f"  Mean discounted return:  {metrics[\x27mean_return\x27]:.2f} (+/- {metrics[\x27std_return\x27]:.2f})")
+    print(f"  Mean transit duration:   {metrics[\x27mean_duration\x27]:.2f} steps")
+    print(f"  Goal completion rate:    {metrics[\x27goal_rate\x27]*100:.1f}%")
+    print(f"  Punctuality rate:        {metrics[\x27punctuality_rate\x27]*100:.1f}%")
+'''
+
+with open("dp_value_iter.py", "w") as f:
+    f.write(code)
+
+exec(code)
