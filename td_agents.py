@@ -6,7 +6,7 @@ from rail_env import RailGridEnv
 class TemporalDifferenceAgent:
     """
     Tabular Temporal Difference Control supporting:
-      - SARSA (on policy):     Q(s,a) <- Q(s,a) + alpha * [r + gamma * Q(s', a') - Q(s,a)]
+      - SARSA (on policy): Q(s,a) <- Q(s,a) + alpha * [r + gamma * Q(s', a') - Q(s,a)]
       - Q Learning (off policy): Q(s,a) <- Q(s,a) + alpha * [r + gamma * max_a' Q(s', a') - Q(s,a)]
     """
     def __init__(
@@ -119,3 +119,29 @@ class TemporalDifferenceAgent:
         "goal_rate": goal_hits / num_episodes,
         "punctuality_rate": on_time_hits / num_episodes,
     }
+if __name__ == "__main__":
+    env = RailGridEnv(seed=42)
+
+    for mode, label in [("sarsa", "SARSA (On-Policy TD)"), ("q_learning", "Q-Learning (Off-Policy TD)")]:
+        agent = TemporalDifferenceAgent(
+            env,
+            mode=mode,
+            alpha=0.15,
+            gamma=0.99,
+            epsilon_start=1.0,
+            epsilon_min=0.02,
+            epsilon_decay=0.9993,
+            seed=42,
+        )
+        train_info = agent.train(num_episodes=10000)
+        metrics = evaluate_td(env, agent, num_episodes=1000, gamma=0.99)
+
+        print(f"{label} Results:")
+        print("  Training episodes:       " + f"{train_info['train_episodes']:,}")
+        print("  Training time:           " + f"{train_info['train_time_sec']:.2f}s")
+        print("  Unique states visited:   " + f"{train_info['visited_states']:,}")
+        print("  Mean discounted return:  " + f"{metrics['mean_return']:.2f} (+/- {metrics['std_return']:.2f})")
+        print("  Mean transit duration:   " + f"{metrics['mean_duration']:.2f} steps")
+        print("  Goal completion rate:    " + f"{metrics['goal_rate']*100:.1f}%")
+        print("  Punctuality rate:        " + f"{metrics['punctuality_rate']*100:.1f}%")
+        print()
