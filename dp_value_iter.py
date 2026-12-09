@@ -24,3 +24,23 @@ class ValueIterationPlanner:
         self.transitions = {}  #(dp_idx, action) -> list of (prob, reward, next_dp_idx, is_terminal)
 
         self._build_transition_model()
+    def encode_state(self, r, c, speed, track_mode):
+        return (((r * self.cols + c) * self.num_speeds + speed) * self.num_modes + track_mode)
+
+    def decode_state(self, idx):
+        track_mode = idx % self.num_modes
+        idx //= self.num_modes
+        speed = idx % self.num_speeds
+        idx //= self.num_speeds
+        c = idx % self.cols
+        r = idx // self.cols
+        return r, c, speed, track_mode
+
+    def _tile_to_mode(self, tile):
+        if tile == 2:
+            return 1
+        if tile == 3:
+            return 2
+        return 0
+
+
