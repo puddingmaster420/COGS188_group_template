@@ -89,3 +89,33 @@ class TemporalDifferenceAgent:
             "final_epsilon": self.epsilon,
             "train_returns": episode_returns,
         }
+    def evaluate_td(env, agent, num_episodes=1000, gamma=0.99):
+    returns = []
+    durations = []
+    on_time_hits = 0
+    goal_hits = 0
+
+    for ep in range(num_episodes):
+        state = env.reset(seed=1000 + ep)
+        done = False
+        disc_return = 0.0
+        discount = 1.0
+
+        while not done:
+            action = agent.select_action(state, greedy=True)
+            state, reward, done, info = env.step(action)
+            disc_return += discount * reward
+            discount *= gamma
+
+        returns.append(disc_return)
+        durations.append(info["steps"])
+        goal_hits += int(info["reached_goal"])
+        on_time_hits += int(info["on_time"])
+
+    return {
+        "mean_return": float(np.mean(returns)),
+        "std_return": float(np.std(returns)),
+        "mean_duration": float(np.mean(durations)),
+        "goal_rate": goal_hits / num_episodes,
+        "punctuality_rate": on_time_hits / num_episodes,
+    }
