@@ -97,4 +97,89 @@ class ValueIterationPlanner:
         next_idx = self.encode_state(cur_pos[0], cur_pos[1], cur_speed, next_mode)
         return next_idx, reward, done, step_cost_inc
 
+    def _build_transition_model(self):
+        """Constructs transition probabilities for all valid non-goal, non-blocked DP states."""
+        goal_r, goal_c = self.env.goal
+        for idx in range(self.num_dp_states):
+            r, c, speed, mode = self.decode_state(idx)
+            if (r, c) == (goal_r, goal_c) or self.env.grid[r, c] == 1:
+                for a in self.actions:
+                    self.transitions[(idx, a)] = [(1.0, 0.0, idx, True)]
+                continue
 
+            tile_here = int(self.env.grid[r, c])
+            for a in self.actions:
+                outcomes = []  # map next_idx -> expected prob, expected reward, done
+                agg = {}
+
+                if a in (0, 1, 2, 3):
+                    eff_slip = (
+                        self.env.slip_prob
+                        * (0.5 if tile_here == 2 else 1.0)
+                        * (1.25 if speed == 2 else 1.0)
+                    )
+                    eff_slip = min(0.95, eff_slip)
+                    perp = {0: [2, 3], 1: [2, 3], 2: [0, 1], 3: [0, 1]}[a]
+                    dir_probs = [(1.0 - eff_slip, a), (0.5 * eff_slip, perp[0]), (0.5 * eff_slip, perp[1])]
+                elif a == 5:
+                    eff_slip = (
+                        self.env.slip_prob
+                        * (0.5 if tile_here == 2 else 1.0)
+                        * 1.25
+                    )
+                    eff_slip = min(0.95, eff_slip)
+                    default_dir = 3
+                    perp = {0: [2, 3], 1: [2, 3], 2: [0, 1], 3: [0, 1]}[default_dir]
+                    dir_probs = [
+                        (1.0 - eff_slip, default_dir),
+                        (0.5 * eff_slip, perp[0]),
+                        (0.5 * eff_slip, perp[1]),
+                    ]
+                else:
+                    dir_probs = [(1.0, None)]
+
+                for d_prob, d_choice in dir_probs:
+                    # Peek landing tile to get delay probability
+                    temp_pos = (r, c)
+                    temp_speed = speed
+                    if a == 4:
+                        temp_speed = max(0, speed - 1)
+                    elif a == 5:
+                        temp_speed = min(2, speed + 1)
+                    elif d_choice is not None and speed == 0:
+                        temp_speed = 1
+
+                    if d_choice is not None:
+                        dist = 2 if temp_speed == 2 else 1
+                        for _ in range(dist):
+                            dr, dc = self.env.DELTAS[d_choice]
+                            nr, nc = temp_pos[0] + dr, temp_pos[1] + dc
+                            if self.env._is_valid_cell(nr, nc):
+                                temp_pos = (nr, nc)
+                                if temp_pos == self.env.goal:
+                                    break
+                            else:
+                                break
+
+                    tile_next = int(self.env.grid[temp_pos])
+                    p_delay = min(1.0, self.env.delay_prob * (2.5 if tile_next == 3 else 0.35))
+
+                    for d_flag, flag_prob in [(False, 1.0 - p_delay), (True, p_delay)]:
+                        prob = d_prob * flag_prob
+                        if prob <= 1e-12:
+                            continue
+                        nxt_idx, rew, done, _ = self._step_core(
+                            (r, c), speed, 3, a, chosen_dir_override=d_choice, force_delay=d_flag
+                        )
+                        key = (nxt_idx, done)
+                        if key not in agg:
+                            agg[key] = [0.0, 0.0]
+                        agg[key][0] += prob
+                        agg[key][1] += prob * rew
+
+                for (nxt_idx, done), (p_sum, r_sum) in agg.items():
+                    exp_r = r_sum / p_sum if p_sum > 0 else 0.0
+                    outcomes.append((p_sum, exp_r, nxt_idx, done))
+
+                self.transitions[(idx, a)] = outcomes
+              
