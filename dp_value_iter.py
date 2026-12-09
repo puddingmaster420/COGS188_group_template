@@ -182,4 +182,65 @@ class ValueIterationPlanner:
                     outcomes.append((p_sum, exp_r, nxt_idx, done))
 
                 self.transitions[(idx, a)] = outcomes
+
+    def run_value_iteration(self):
+        """Run synchronous Value Iteration until max value delta < theta."""
+        t0 = time.perf_counter()
+        iters = 0
+        for it in range(1, self.max_iters + 1):
+            iters = it
+            delta = 0.0
+            new_V = np.copy(self.V)
+
+            for idx in range(self.num_dp_states):
+                r, c, _, _ = self.decode_state(idx)
+                if (r, c) == self.env.goal or self.env.grid[r, c] == 1:
+                    new_V[idx] = 0.0
+                    continue
+
+                best_q = -float("inf")
+                for a in self.actions:
+                    q_val = 0.0
+                    for prob, rew, nxt_idx, done in self.transitions[(idx, a)]:
+                        future = 0.0 if done else self.V[nxt_idx]
+                        q_val += prob * (rew + self.gamma * future)
+                    if q_val > best_q:
+                        best_q = q_val
+
+                new_V[idx] = best_q
+                diff = abs(new_V[idx] - self.V[idx])
+                if diff > delta:
+                    delta = diff
+
+            self.V = new_V
+            if delta < self.theta:
+                break
+
+        #Extract greedy policy from converged V
+        for idx in range(self.num_dp_states):
+            r, c, _, _ = self.decode_state(idx)
+            if (r, c) == self.env.goal or self.env.grid[r, c] == 1:
+                self.policy[idx] = 4
+                continue
+
+            best_a = 4
+            best_q = -float("inf")
+            for a in self.actions:
+                q_val = 0.0
+                for prob, rew, nxt_idx, done in self.transitions[(idx, a)]:
+                    future = 0.0 if done else self.V[nxt_idx]
+                    q_val += prob * (rew + self.gamma * future)
+                if q_val > best_q:
+                    best_q = q_val
+                    best_a = a
+            self.policy[idx] = best_a
+
+        elapsed = time.perf_counter() - t0
+        return {"iterations": iters, "solve_time_sec": elapsed, "final_delta": delta}
+
+    def act(self, env_state):
+        r, c, speed, track_mode, _ = env_state
+        idx = self.encode_state(r, c, speed, track_mode)
+        return int(self.policy[idx])
+    
               
