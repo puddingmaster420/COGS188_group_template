@@ -37,3 +37,55 @@ class TemporalDifferenceAgent:
         if state not in self.Q:
             self.Q[state] = np.zeros(self.num_actions, dtype=np.float64)
         return self.Q[state]
+
+    def select_action(self, state, greedy=False):
+        q_vals = self._get_q(state)
+        if not greedy and self.rng.random() < self.epsilon:
+            return int(self.rng.choice(self.env.ACTIONS))
+        max_q = np.max(q_vals)
+        best_actions = np.flatnonzero(np.isclose(q_vals, max_q))
+        return int(self.rng.choice(best_actions))
+
+    def train(self, num_episodes=10000):
+        t0 = time.perf_counter()
+        episode_returns = []
+
+        for ep in range(num_episodes):
+            state = self.env.reset(seed=60000 + ep)
+            action = self.select_action(state, greedy=False)
+            done = False
+            ep_reward = 0.0
+
+            while not done:
+                next_state, reward, done, _ = self.env.step(action)
+                ep_reward += reward
+
+                q_curr = self._get_q(state)
+                if done:
+                    target = reward
+                    next_action = None
+                else:
+                    q_next = self._get_q(next_state)
+                    next_action = self.select_action(next_state, greedy=False)
+                    if self.mode == "sarsa":
+                        target = reward + self.gamma * q_next[next_action]
+                    else:
+                        target = reward + self.gamma * np.max(q_next)
+
+                q_curr[action] += self.alpha * (target - q_curr[action])
+
+                state = next_state
+                action = next_action
+
+            episode_returns.append(ep_reward)
+            self.epsilon = max(self.epsilon_min, self.epsilon * self.epsilon_decay)
+
+        elapsed = time.perf_counter() - t0
+        return {
+            "mode": self.mode,
+            "train_episodes": num_episodes,
+            "train_time_sec": elapsed,
+            "visited_states": len(self.Q),
+            "final_epsilon": self.epsilon,
+            "train_returns": episode_returns,
+        }
