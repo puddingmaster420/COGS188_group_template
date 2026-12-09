@@ -42,5 +42,59 @@ class ValueIterationPlanner:
         if tile == 3:
             return 2
         return 0
+      
+    def _step_core(self, pos, speed, last_dir, action, chosen_dir_override=None, force_delay=False):
+        """Deterministic physics given sampled slip direction and delay flag."""
+        cur_pos = pos
+        cur_speed = speed
+        cur_dir = last_dir
+        safety_override = False
+        step_cost_inc = 1  #base 1 step
+
+        if action == 4:  #Hold
+            cur_speed = max(0, cur_speed - 1)
+            move_dir = None
+        elif action == 5:  #Boost
+            cur_speed = min(2, cur_speed + 1)
+            move_dir = cur_dir
+        else:
+            cur_dir = action
+            if cur_speed == 0:
+                cur_speed = 1
+            move_dir = action
+
+        if move_dir is not None:
+            actual_dir = chosen_dir_override if chosen_dir_override is not None else move_dir
+            step_dist = 2 if cur_speed == 2 else 1
+            for _ in range(step_dist):
+                dr, dc = self.env.DELTAS[actual_dir]
+                nr, nc = cur_pos[0] + dr, cur_pos[1] + dc
+                if self.env._is_valid_cell(nr, nc):
+                    cur_pos = (nr, nc)
+                    if cur_pos == self.env.goal:
+                        break
+                else:
+                    safety_override = True
+                    cur_speed = 0
+                    break
+
+        if force_delay and cur_pos != self.env.goal:
+            step_cost_inc += 1
+
+        reward = -1.0
+        if force_delay and cur_pos != self.env.goal:
+            reward -= 2.0
+        if safety_override:
+            reward -= 10.0
+
+        done = False
+        if cur_pos == self.env.goal:
+            #Approx expected arrival bonus using typical step count vs target_steps
+            reward += 180.0
+            done = True
+
+        next_mode = self._tile_to_mode(int(self.env.grid[cur_pos]))
+        next_idx = self.encode_state(cur_pos[0], cur_pos[1], cur_speed, next_mode)
+        return next_idx, reward, done, step_cost_inc
 
 
