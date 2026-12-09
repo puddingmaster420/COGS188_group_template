@@ -93,3 +93,58 @@ class MonteCarloControlAgent:
             "final_epsilon": self.epsilon,
             "train_returns": episode_returns,
         }
+
+    def evaluate_mc(env, agent, num_episodes=1000, gamma=0.99):
+    returns = []
+    durations = []
+    on_time_hits = 0
+    goal_hits = 0
+
+    for ep in range(num_episodes):
+        state = env.reset(seed=1000 + ep)
+        done = False
+        disc_return = 0.0
+        discount = 1.0
+
+        while not done:
+            action = agent.select_action(state, greedy=True)
+            state, reward, done, info = env.step(action)
+            disc_return += discount * reward
+            discount *= gamma
+
+        returns.append(disc_return)
+        durations.append(info["steps"])
+        goal_hits += int(info["reached_goal"])
+        on_time_hits += int(info["on_time"])
+
+    return {
+        "mean_return": float(np.mean(returns)),
+        "std_return": float(np.std(returns)),
+        "mean_duration": float(np.mean(durations)),
+        "goal_rate": goal_hits / num_episodes,
+        "punctuality_rate": on_time_hits / num_episodes,
+    }
+
+
+if __name__ == "__main__":
+    env = RailGridEnv(seed=42)
+    agent = MonteCarloControlAgent(
+        env,
+        gamma=0.99,
+        epsilon_start=1.0,
+        epsilon_min=0.05,
+        epsilon_decay=0.9992,
+        seed=42,
+    )
+    train_info = agent.train(num_episodes=8000)
+    metrics = evaluate_mc(env, agent, num_episodes=1000, gamma=0.99)
+
+    print("Monte Carlo Control Results:")
+    print(f"  Training episodes:       {train_info['train_episodes']:,}")
+    print(f"  Training time:           {train_info['train_time_sec']:.2f}s")
+    print(f"  Unique states visited:   {train_info['visited_states']:,}")
+    print(f"  Mean discounted return:  {metrics['mean_return']:.2f} (+/- {metrics['std_return']:.2f})")
+    print(f"  Mean transit duration:   {metrics['mean_duration']:.2f} steps")
+    print(f"  Goal completion rate:    {metrics['goal_rate']*100:.1f}%")
+    print(f"  Punctuality rate:        {metrics['punctuality_rate']*100:.1f}%")
+
